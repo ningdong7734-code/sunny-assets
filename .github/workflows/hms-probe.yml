@@ -7,21 +7,26 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: appteka + apkmirror detail
+      - name: verify appteka 6.16.4.372 provenance
         run: |
           set +e
           UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
-          echo "===== appteka app page ====="
-          curl -sL --max-time 30 -A "$UA" 'https://appteka.store/app/3d1r341360' -o /tmp/at.html -w 'code=%{http_code} size=%{size_download}\n'
-          echo '--- versions on page ---'; grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/at.html | sort -u | tail
-          echo '--- download-ish links ---'
-          grep -aoiE 'href="[^"]*(download|\.apk|/d/)[^"]*"' /tmp/at.html | sort -u | head -n 20
-          grep -aoiE 'https?://[^"'"'"' ]*\.(apk|xapk|apks)[^"'"'"' ]*' /tmp/at.html | head -n 10
-          echo "===== appteka api guess ====="
-          curl -s -o /dev/null --max-time 20 -A "$UA" -w 'api app code=%{http_code}\n' 'https://appteka.store/api/app/3d1r341360'
-          echo "===== apkmirror uploads huawei ====="
-          curl -sL --max-time 30 -A "$UA" 'https://www.apkmirror.com/uploads/?appcategory=huawei-mobile-services' -o /tmp/am.html -w 'code=%{http_code} size=%{size_download}\n'
-          echo '--- versions listed ---'; grep -aoiE 'Huawei Mobile Services \(HMS Core\) 6\.[0-9.]+' /tmp/am.html | sort -u | tail
-          grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/am.html | sort -u | tail
-          echo '--- first version page link ---'
-          grep -aoE 'href="/apk/huawei-internet-services/huawei-mobile-services/[^"]*release/"' /tmp/am.html | head -n 5
+          echo "===== get app page, extract newest apk link ====="
+          curl -sL --max-time 30 -A "$UA" 'https://appteka.store/app/3d1r341360' -o /tmp/at.html -w 'page code=%{http_code} size=%{size_download}\n'
+          echo "--- all apk download links ---"
+          grep -aoE 'https://appteka\.store/download/341360/[^"\\ ]+\.apk[^"\\ ]*' /tmp/at.html | sed 's/\\u0026/\&/g' | sort -u
+          NEWEST=$(grep -aoE 'https://appteka\.store/download/341360/com\.huawei\.hwid_[0-9.]+_[0-9]+\.apk[^"\\ ]*' /tmp/at.html | sed 's/\\u0026/\&/g' | sort -u | sort -t_ -k2 -V | tail -1)
+          echo "NEWEST=$NEWEST"
+          echo "===== download newest ====="
+          curl -sL --max-time 300 -A "$UA" "$NEWEST" -o /tmp/appteka.apk -w 'DL code=%{http_code} size=%{size_download} time=%{time_total}\n'
+          echo "FILE=$(file -b /tmp/appteka.apk)"
+          echo "APK_SHA256=$(sha256sum /tmp/appteka.apk | cut -d' ' -f1)"
+          echo "EXPECT_SHA256=233e911aa6d83d681c802f85ccab2242c7de3072d80e2add065ce271179388af"
+          unzip -l /tmp/appteka.apk 2>/dev/null | grep -E 'AndroidManifest.xml|classes.dex' | head -3
+          echo "===== signer certs (apksigner) ====="
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ 2>/dev/null | tail -1); echo "BT=$BT"
+          if [ -x "${BT}apksigner" ]; then "${BT}apksigner" verify --print-certs /tmp/appteka.apk 2>&1 | grep -iE 'SHA-256|SHA-1|Signer' | head -n 10; else echo "no apksigner"; fi
+          echo "===== versions page? ====="
+          for u in 'https://appteka.store/app/3d1r341360/versions' 'https://appteka.store/app/3d1r341360/' ; do
+            curl -s -o /dev/null --max-time 20 -A "$UA" -w "$u -> %{http_code}\n" "$u"
+          done
