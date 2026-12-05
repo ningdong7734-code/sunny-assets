@@ -7,33 +7,20 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: robust probe
+      - name: huawei appdl + alt sources
         run: |
           set +e
-          NOW=$(date +%Y%m%d%H%M%S)
-          curl -s --max-time 60 -A 'Mozilla/5.0 (Linux; Android 13)' -H 'Ual-Access-Businessid: 1002' -H "X-Cv: $NOW" -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" -o /tmp/apv.bin -w 'APV code=%{http_code} size=%{size_download}\n'
-          echo "URLCOUNT=$(grep -aoE 'https://data\.winudf\.com/APK/[A-Za-z0-9]+' /tmp/apv.bin | sort -u | wc -l)"
-          grep -aoE 'https://data\.winudf\.com/APK/[A-Za-z0-9]+' /tmp/apv.bin | sed 's#.*/APK/##' | sort -u > /tmp/seg.txt
-          : > /tmp/dec.txt
-          while read seg; do
-            [ -z "$seg" ] && continue
-            pad=$(( (4 - ${#seg} % 4) % 4 )); p=""; i=0; while [ $i -lt $pad ]; do p="${p}="; i=$((i+1)); done
-            d=$(printf '%s' "${seg}${p}" | base64 -d 2>/dev/null)
-            [ -n "$d" ] && echo "$d" >> /tmp/dec.txt
-          done < /tmp/seg.txt
-          echo "DECODED=$(wc -l < /tmp/dec.txt)"
-          echo "--- highest by versionCode ---"
-          sed -E 's/.*_([0-9]+)_[^_]*$/\1 &/' /tmp/dec.txt | sort -n | tail -8
-          VC=$(sed -E 's/.*_([0-9]+)_[^_]*$/\1/' /tmp/dec.txt | sort -n | tail -1)
-          echo "TOP_VERSIONCODE=$VC"
-          VNAME=$(python3 -c "s='$VC'; print('%s.%s.%s.%s'%(s[0],s[1:3],int(s[3:5]),s[5:]))")
-          echo "TOP_VERSIONNAME=$VNAME"
-          SEG=$(grep -aE "_${VC}_" /tmp/dec.txt | head -1); echo "TOP_SEG=$SEG"
-          URL=$(grep -aoE 'https://data\.winudf\.com/APK/[^"[:space:]]+' /tmp/apv.bin | grep -aF "$SEG" | head -1 | tr -d '\\')
-          echo "TOP_URL=$URL"
-          curl -sL --max-time 240 -A 'Mozilla/5.0' "$URL" -o /tmp/top.apk -w 'DL code=%{http_code} size=%{size_download} time=%{time_total}\n'
-          echo "FILE=$(file -b /tmp/top.apk 2>/dev/null)"
-          echo "SHA256=$(sha256sum /tmp/top.apk | cut -d' ' -f1)"
-          unzip -l /tmp/top.apk 2>/dev/null | grep -E 'AndroidManifest.xml|classes.dex' | head -3
-          echo "===== huawei appdl direct ====="
-          curl -sIL --max-time 30 -A 'Mozilla/5.0 (Linux; Android 13)' 'https://appgallery.cloud.huawei.com/appdl/C100210735' | grep -iE 'HTTP/|location:|content-length|content-type' | head -n 8
+          UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+          echo "===== huawei appdl GET (-r 0-) headers ====="
+          curl -s -D /tmp/h.txt -o /tmp/h.bin -r 0-2047 --max-time 40 -A "$UA" -L 'https://appgallery.cloud.huawei.com/appdl/C100210735' -w 'GET code=%{http_code} size=%{size_download} url=%{url_effective}\n'
+          echo '--- headers (all hops) ---'
+          grep -iE 'HTTP/|location:|content-length:|content-type:|content-disposition' /tmp/h.txt | head -n 40
+          echo '--- first bytes ---'
+          head -c 4 /tmp/h.bin | xxd | head -2
+          echo "===== alt: appteka ====="
+          curl -s -o /dev/null --max-time 25 -A "$UA" -w 'appteka code=%{http_code}\n' 'https://appteka.store/app/3d1r341360'
+          echo "===== alt: apkpure web versions ====="
+          curl -sL --max-time 30 -A "$UA" 'https://apkpure.com/huawei-mobile-services/com.huawei.hwid/versions' -o /tmp/apv.html -w 'apkpure-web code=%{http_code} size=%{size_download}\n'
+          grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/apv.html | sort -u | tail
+          echo "===== alt: apkmirror (403?) ====="
+          curl -s -o /dev/null --max-time 25 -A "$UA" -w 'apkmirror code=%{http_code}\n' 'https://www.apkmirror.com/uploads/?appcategory=huawei-mobile-services'
