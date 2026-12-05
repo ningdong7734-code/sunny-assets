@@ -1,1 +1,10 @@
-{"name":"hms_core.apk","version":"6.16.4.372","download_url":"https://github.com/ningdong7734-code/sunny-assets/releases/download/hms-latest/hms_core.apk","sha256":"233e911aa6d83d681c802f85ccab2242c7de3072d80e2add065ce271179388af","size_bytes":56713566,"updated_at":"2026-12-05T00:01:17Z"}
+{
+  "name": "hms_core.apk",
+  "version": "6.16.4.372",
+  "version_code": 61604372,
+  "download_url": "https://github.com/ningdong7734-code/sunny-assets/releases/download/hms-latest/hms_core.apk",
+  "sha256": "233e911aa6d83d681c802f85ccab2242c7de3072d80e2add065ce271179388af",
+  "size_bytes": 56713566,
+  "signer_sha256": "e49d5c2c0e11b3b1b96ca56c6de2a14ec7dab5ccc3b5f300d03e5b4dba44f539",
+  "updated_at": "2026-12-05T00:16:05Z"
+}
