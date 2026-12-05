@@ -1,0 +1,106 @@
+name: hms-auto-update
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force re-upload even if version unchanged'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: hms-auto-update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve newest HMS from appteka
+        id: src
+        run: |
+          set -euo pipefail
+          UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+          curl -sL --max-time 40 -A "$UA" 'https://appteka.store/app/3d1r341360' -o page.html
+          URL=$(grep -aoE 'https://appteka\.store/download/341360/com\.huawei\.hwid_[0-9.]+_[0-9]+\.apk[^" ]*' page.html | sed -e 's/\\u0026/\&/g' -e 's/\\$//' | sort -u | sort -t_ -k2 -V | tail -1)
+          [ -n "$URL" ] || { echo "::error::no download url found"; exit 1; }
+          FNAME=$(basename "${URL%%\?*}")
+          VC=$(echo "$FNAME" | sed -E 's/.*_([0-9]+)\.apk$/\1/')
+          VN=$(echo "$FNAME" | sed -E 's/^com\.huawei\.hwid_([0-9.]+)_[0-9]+\.apk$/\1/')
+          { echo "url=$URL"; echo "fname=$FNAME"; echo "version=$VN"; echo "vcode=$VC"; } >> "$GITHUB_OUTPUT"
+          echo "Newest = $VN (vc=$VC)"
+
+      - name: Compare with current manifest
+        id: cmp
+        run: |
+          set -euo pipefail
+          CUR=""; CURVC=0
+          if [ -f hms-latest.json ]; then
+            CUR=$(jq -r '.version // empty' hms-latest.json)
+            CURVC=$(jq -r '.version_code // 0' hms-latest.json)
+            if [ "$CURVC" = "0" ] && [ -n "$CUR" ]; then
+              CURVC=$(echo "$CUR" | awk -F. '{printf "%d%02d%02d%s",$1,$2,$3,$4}')
+            fi
+          fi
+          NEWVC="${{ steps.src.outputs.vcode }}"
+          FORCE="${{ inputs.force }}"
+          DO=0
+          if [ -z "$CUR" ] || [ "$NEWVC" -gt "$CURVC" ] 2>/dev/null; then DO=1; fi
+          if [ "$FORCE" = "true" ]; then DO=1; fi
+          echo "do_update=$DO" >> "$GITHUB_OUTPUT"
+          echo "current=$CUR(vc=$CURVC) newest=${{ steps.src.outputs.version }}(vc=$NEWVC) force=$FORCE -> update=$DO"
+
+      - name: Download and verify APK
+        if: steps.cmp.outputs.do_update == '1'
+        run: |
+          set -euo pipefail
+          UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+          curl -sL --max-time 300 -A "$UA" "${{ steps.src.outputs.url }}" -o hms_core.apk
+          file hms_core.apk | grep -qi 'Android package' || { echo "::error::downloaded file is not an APK"; exit 1; }
+          unzip -l hms_core.apk | grep -q 'AndroidManifest.xml' || { echo "::error::APK missing AndroidManifest"; exit 1; }
+          SHA=$(sha256sum hms_core.apk | cut -d' ' -f1)
+          SZ=$(stat -c%s hms_core.apk)
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ 2>/dev/null | tail -1)
+          SIGNER=""
+          if [ -x "${BT}apksigner" ]; then SIGNER=$("${BT}apksigner" verify --print-certs hms_core.apk 2>/dev/null | grep -oE '[a-f0-9]{64}' | head -1); fi
+          echo "sha=$SHA" >> "$GITHUB_ENV"
+          echo "sz=$SZ" >> "$GITHUB_ENV"
+          echo "signer=$SIGNER" >> "$GITHUB_ENV"
+          echo "Downloaded OK: version=${{ steps.src.outputs.version }} size=$SZ sha256=$SHA signer=$SIGNER"
+
+      - name: Publish release asset
+        if: steps.cmp.outputs.do_update == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG=hms-latest
+          NAME="HMS Core ${{ steps.src.outputs.version }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$NAME" --notes "Auto-synced Huawei HMS Core" 
+          fi
+          gh release upload "$TAG" hms_core.apk --clobber
+          gh release edit "$TAG" --title "$NAME" --notes "Auto-synced Huawei HMS Core ${{ steps.src.outputs.version }}
+          sha256=${{ env.sha }}"
+
+      - name: Update hms-latest.json
+        if: steps.cmp.outputs.do_update == '1'
+        run: |
+          set -euo pipefail
+          DL="https://github.com/${{ github.repository }}/releases/download/hms-latest/hms_core.apk"
+          jq -n \
+            --arg version "${{ steps.src.outputs.version }}" \
+            --argjson vc "${{ steps.src.outputs.vcode }}" \
+            --arg url "$DL" \
+            --arg sha "${{ env.sha }}" \
+            --argjson sz "${{ env.sz }}" \
+            --arg signer "${{ env.signer }}" \
+            --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{name:"hms_core.apk",version:$version,version_code:$vc,download_url:$url,sha256:$sha,size_bytes:$sz,signer_sha256:$signer,updated_at:$updated}' > hms-latest.json
+          rm -f hms_core.apk page.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hms-latest.json
+          git commit -m "chore: auto-update HMS -> ${{ steps.src.outputs.version }}" || echo "nothing to commit"
+          git push
