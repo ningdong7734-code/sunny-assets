@@ -7,26 +7,18 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: verify appteka 6.16.4.372 provenance
+      - name: verify appteka full-signed download
         run: |
           set +e
           UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
-          echo "===== get app page, extract newest apk link ====="
           curl -sL --max-time 30 -A "$UA" 'https://appteka.store/app/3d1r341360' -o /tmp/at.html -w 'page code=%{http_code} size=%{size_download}\n'
-          echo "--- all apk download links ---"
-          grep -aoE 'https://appteka\.store/download/341360/[^"\\ ]+\.apk[^"\\ ]*' /tmp/at.html | sed 's/\\u0026/\&/g' | sort -u
-          NEWEST=$(grep -aoE 'https://appteka\.store/download/341360/com\.huawei\.hwid_[0-9.]+_[0-9]+\.apk[^"\\ ]*' /tmp/at.html | sed 's/\\u0026/\&/g' | sort -u | sort -t_ -k2 -V | tail -1)
-          echo "NEWEST=$NEWEST"
-          echo "===== download newest ====="
-          curl -sL --max-time 300 -A "$UA" "$NEWEST" -o /tmp/appteka.apk -w 'DL code=%{http_code} size=%{size_download} time=%{time_total}\n'
+          ALL=$(grep -aoE 'https://appteka\.store/download/341360/com\.huawei\.hwid_[0-9.]+_[0-9]+\.apk[^" ]*' /tmp/at.html | sed -e 's/\\u0026/\&/g' -e 's/\\$//' | sort -u)
+          echo "--- all links ---"; printf '%s\n' "$ALL"
+          URL=$(printf '%s\n' "$ALL" | sort -t_ -k2 -V | tail -1); echo "PICKED=$URL"
+          curl -sL --max-time 300 -A "$UA" "$URL" -o /tmp/appteka.apk -w 'DL code=%{http_code} size=%{size_download} time=%{time_total}\n'
           echo "FILE=$(file -b /tmp/appteka.apk)"
           echo "APK_SHA256=$(sha256sum /tmp/appteka.apk | cut -d' ' -f1)"
-          echo "EXPECT_SHA256=233e911aa6d83d681c802f85ccab2242c7de3072d80e2add065ce271179388af"
+          echo "EXPECT______=233e911aa6d83d681c802f85ccab2242c7de3072d80e2add065ce271179388af"
           unzip -l /tmp/appteka.apk 2>/dev/null | grep -E 'AndroidManifest.xml|classes.dex' | head -3
-          echo "===== signer certs (apksigner) ====="
-          BT=$(ls -d $ANDROID_HOME/build-tools/*/ 2>/dev/null | tail -1); echo "BT=$BT"
-          if [ -x "${BT}apksigner" ]; then "${BT}apksigner" verify --print-certs /tmp/appteka.apk 2>&1 | grep -iE 'SHA-256|SHA-1|Signer' | head -n 10; else echo "no apksigner"; fi
-          echo "===== versions page? ====="
-          for u in 'https://appteka.store/app/3d1r341360/versions' 'https://appteka.store/app/3d1r341360/' ; do
-            curl -s -o /dev/null --max-time 20 -A "$UA" -w "$u -> %{http_code}\n" "$u"
-          done
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ 2>/dev/null | tail -1)
+          if [ -x "${BT}apksigner" ]; then "${BT}apksigner" verify --print-certs /tmp/appteka.apk 2>/dev/null | grep -iE 'Signer #|SHA-256' | head -n 6; fi
