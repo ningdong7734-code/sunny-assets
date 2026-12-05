@@ -7,20 +7,21 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: huawei appdl + alt sources
+      - name: appteka + apkmirror detail
         run: |
           set +e
           UA='Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
-          echo "===== huawei appdl GET (-r 0-) headers ====="
-          curl -s -D /tmp/h.txt -o /tmp/h.bin -r 0-2047 --max-time 40 -A "$UA" -L 'https://appgallery.cloud.huawei.com/appdl/C100210735' -w 'GET code=%{http_code} size=%{size_download} url=%{url_effective}\n'
-          echo '--- headers (all hops) ---'
-          grep -iE 'HTTP/|location:|content-length:|content-type:|content-disposition' /tmp/h.txt | head -n 40
-          echo '--- first bytes ---'
-          head -c 4 /tmp/h.bin | xxd | head -2
-          echo "===== alt: appteka ====="
-          curl -s -o /dev/null --max-time 25 -A "$UA" -w 'appteka code=%{http_code}\n' 'https://appteka.store/app/3d1r341360'
-          echo "===== alt: apkpure web versions ====="
-          curl -sL --max-time 30 -A "$UA" 'https://apkpure.com/huawei-mobile-services/com.huawei.hwid/versions' -o /tmp/apv.html -w 'apkpure-web code=%{http_code} size=%{size_download}\n'
-          grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/apv.html | sort -u | tail
-          echo "===== alt: apkmirror (403?) ====="
-          curl -s -o /dev/null --max-time 25 -A "$UA" -w 'apkmirror code=%{http_code}\n' 'https://www.apkmirror.com/uploads/?appcategory=huawei-mobile-services'
+          echo "===== appteka app page ====="
+          curl -sL --max-time 30 -A "$UA" 'https://appteka.store/app/3d1r341360' -o /tmp/at.html -w 'code=%{http_code} size=%{size_download}\n'
+          echo '--- versions on page ---'; grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/at.html | sort -u | tail
+          echo '--- download-ish links ---'
+          grep -aoiE 'href="[^"]*(download|\.apk|/d/)[^"]*"' /tmp/at.html | sort -u | head -n 20
+          grep -aoiE 'https?://[^"'"'"' ]*\.(apk|xapk|apks)[^"'"'"' ]*' /tmp/at.html | head -n 10
+          echo "===== appteka api guess ====="
+          curl -s -o /dev/null --max-time 20 -A "$UA" -w 'api app code=%{http_code}\n' 'https://appteka.store/api/app/3d1r341360'
+          echo "===== apkmirror uploads huawei ====="
+          curl -sL --max-time 30 -A "$UA" 'https://www.apkmirror.com/uploads/?appcategory=huawei-mobile-services' -o /tmp/am.html -w 'code=%{http_code} size=%{size_download}\n'
+          echo '--- versions listed ---'; grep -aoiE 'Huawei Mobile Services \(HMS Core\) 6\.[0-9.]+' /tmp/am.html | sort -u | tail
+          grep -aoiE '6\.16\.[0-9]+\.[0-9]+' /tmp/am.html | sort -u | tail
+          echo '--- first version page link ---'
+          grep -aoE 'href="/apk/huawei-internet-services/huawei-mobile-services/[^"]*release/"' /tmp/am.html | head -n 5
