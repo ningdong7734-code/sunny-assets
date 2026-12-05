@@ -7,28 +7,24 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: env
+      - name: net + apkpure latest
         run: |
-          echo "=== tools ==="
-          for t in curl jq gh python3 aapt apksigner cargo rustc unzip keytool; do printf '%-10s ' "$t"; command -v "$t" || echo MISSING; done
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME/build-tools" 2>/dev/null | tail -n 5
-      - name: net probe
-        run: |
-          for u in \
-            "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" \
-            "https://d.apkpure.com/b/APK/com.huawei.hwid" \
-            "https://apkcombo.com/huawei-mobile-services/com.huawei.hwid/" \
-            "https://www.apkmirror.com/apk/huawei-internet-services/huawei-mobile-services/" \
-            "https://appgallery.huawei.com/app/C100210735" \
-            "https://github.com" ; do
-            printf '%-72s ' "$u"; curl -s -o /dev/null --max-time 25 -A 'Mozilla/5.0' -w 'code=%{http_code}\n' "$u" || echo "curl-fail"
-          done
-      - name: apkpure json
-        run: |
-          echo "--- apkpure app_version (headers) ---"
-          curl -s --max-time 30 -A 'Mozilla/5.0 (Linux; Android 13)' -H 'Ual-Access-Businessid: 1002' -H 'X-Cv: 20240117103300' -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" | head -c 1500 || true
-          echo
-          echo "--- apkcombo head ---"
-          curl -s --max-time 30 -A 'Mozilla/5.0' "https://apkcombo.com/huawei-mobile-services/com.huawei.hwid/" | grep -oiE '6\.[0-9]+\.[0-9]+\.[0-9]+' | sort -u | head || true
+          set -x
+          NOW=$(date +%Y%m%d%H%M%S); echo "NOW=$NOW"
+          echo "===== apkpure app_version with current X-Cv ====="
+          curl -s --max-time 40 -A 'Mozilla/5.0 (Linux; Android 13)' \
+            -H 'Ual-Access-Businessid: 1002' -H "X-Cv: $NOW" -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' \
+            "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" -o /tmp/apv.bin -w 'code=%{http_code} size=%{size_download}\n'
+          echo '--- strings: versions & urls ---'
+          strings -a /tmp/apv.bin | grep -aoE '6\.[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -u | tail -n 20
+          strings -a /tmp/apv.bin | grep -aoE 'https?://[A-Za-z0-9./_%?=&:+~-]+' | sort -u | head -n 30
+          echo '--- vcodes ---'
+          strings -a /tmp/apv.bin | grep -aoE '616[0-9]{5}' | sort -u | tail
+          echo "===== apkcombo follow redirect ====="
+          curl -sL --max-time 40 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' 'https://apkcombo.com/huawei-mobile-services/com.huawei.hwid/' -o /tmp/ac.html -w 'code=%{http_code} size=%{size_download}\n'
+          grep -aoiE '6\.[0-9]+\.[0-9]+\.[0-9]+' /tmp/ac.html | sort -u | head
+          grep -aoiE 'https?://[^"'"'"' ]*\.(apk|xapk)[^"'"'"' ]*' /tmp/ac.html | head -n 10
+          grep -aoiE 'download[^"'"'"' ]{0,80}' /tmp/ac.html | head -n 10
+          echo "===== apkpure web page versions ====="
+          curl -sL --max-time 40 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' 'https://apkpure.com/huawei-mobile-services/com.huawei.hwid/versions' -o /tmp/apw.html -w 'code=%{http_code} size=%{size_download}\n'
+          grep -aoiE '6\.[0-9]+\.[0-9]+\.[0-9]+' /tmp/apw.html | sort -u | head
