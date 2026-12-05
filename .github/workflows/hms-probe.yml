@@ -11,9 +11,7 @@ jobs:
         run: |
           set +e
           NOW=$(date +%Y%m%d%H%M%S)
-          curl -s --max-time 60 -A 'Mozilla/5.0 (Linux; Android 13)' \
-            -H 'Ual-Access-Businessid: 1002' -H "X-Cv: $NOW" -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' \
-            "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" -o /tmp/apv.bin -w 'APV code=%{http_code} size=%{size_download}\n'
+          curl -s --max-time 60 -A 'Mozilla/5.0 (Linux; Android 13)' -H 'Ual-Access-Businessid: 1002' -H "X-Cv: $NOW" -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" -o /tmp/apv.bin -w 'APV code=%{http_code} size=%{size_download}\n'
           echo "URLCOUNT=$(grep -aoE 'https://data\.winudf\.com/APK/[A-Za-z0-9]+' /tmp/apv.bin | sort -u | wc -l)"
           grep -aoE 'https://data\.winudf\.com/APK/[A-Za-z0-9]+' /tmp/apv.bin | sed 's#.*/APK/##' | sort -u > /tmp/seg.txt
           : > /tmp/dec.txt
@@ -24,24 +22,18 @@ jobs:
             [ -n "$d" ] && echo "$d" >> /tmp/dec.txt
           done < /tmp/seg.txt
           echo "DECODED=$(wc -l < /tmp/dec.txt)"
-          echo "--- 8 highest by versionCode ---"
+          echo "--- highest by versionCode ---"
           sed -E 's/.*_([0-9]+)_[^_]*$/\1 &/' /tmp/dec.txt | sort -n | tail -8
           VC=$(sed -E 's/.*_([0-9]+)_[^_]*$/\1/' /tmp/dec.txt | sort -n | tail -1)
           echo "TOP_VERSIONCODE=$VC"
-          if [ -n "$VC" ]; then
-            python3 - "$VC" <<'PY'
-import sys
-s=sys.argv[1]
-print("TOP_VERSIONNAME=%s.%s.%s.%s"%(s[0],s[1:3],int(s[3:5]),s[5:]))
-PY
-          fi
+          VNAME=$(python3 -c "s='$VC'; print('%s.%s.%s.%s'%(s[0],s[1:3],int(s[3:5]),s[5:]))")
+          echo "TOP_VERSIONNAME=$VNAME"
           SEG=$(grep -aE "_${VC}_" /tmp/dec.txt | head -1); echo "TOP_SEG=$SEG"
-          URL=$(grep -aoE 'https://data\.winudf\.com/APK/[^"[:space:]]+' /tmp/apv.bin | grep -aF "$SEG" | head -1 | tr -d '\\\\')
+          URL=$(grep -aoE 'https://data\.winudf\.com/APK/[^"[:space:]]+' /tmp/apv.bin | grep -aF "$SEG" | head -1 | tr -d '\\')
           echo "TOP_URL=$URL"
-          echo '--- download top to verify ---'
           curl -sL --max-time 240 -A 'Mozilla/5.0' "$URL" -o /tmp/top.apk -w 'DL code=%{http_code} size=%{size_download} time=%{time_total}\n'
           echo "FILE=$(file -b /tmp/top.apk 2>/dev/null)"
           echo "SHA256=$(sha256sum /tmp/top.apk | cut -d' ' -f1)"
           unzip -l /tmp/top.apk 2>/dev/null | grep -E 'AndroidManifest.xml|classes.dex' | head -3
-          echo '===== huawei appdl direct ====='
+          echo "===== huawei appdl direct ====="
           curl -sIL --max-time 30 -A 'Mozilla/5.0 (Linux; Android 13)' 'https://appgallery.cloud.huawei.com/appdl/C100210735' | grep -iE 'HTTP/|location:|content-length|content-type' | head -n 8
