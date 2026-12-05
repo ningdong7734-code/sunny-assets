@@ -7,24 +7,37 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: net + apkpure latest
+      - name: parse apkpure latest + test huawei appdl
         run: |
-          set -x
-          NOW=$(date +%Y%m%d%H%M%S); echo "NOW=$NOW"
-          echo "===== apkpure app_version with current X-Cv ====="
+          NOW=$(date +%Y%m%d%H%M%S)
+          echo "===== apkpure app_version (current X-Cv) ====="
           curl -s --max-time 40 -A 'Mozilla/5.0 (Linux; Android 13)' \
             -H 'Ual-Access-Businessid: 1002' -H "X-Cv: $NOW" -H 'X-Sv: 31' -H 'X-Abis: arm64-v8a,armeabi-v7a' \
             "https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.huawei.hwid" -o /tmp/apv.bin -w 'code=%{http_code} size=%{size_download}\n'
-          echo '--- strings: versions & urls ---'
-          strings -a /tmp/apv.bin | grep -aoE '6\.[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -u | tail -n 20
-          strings -a /tmp/apv.bin | grep -aoE 'https?://[A-Za-z0-9./_%?=&:+~-]+' | sort -u | head -n 30
-          echo '--- vcodes ---'
-          strings -a /tmp/apv.bin | grep -aoE '616[0-9]{5}' | sort -u | tail
-          echo "===== apkcombo follow redirect ====="
-          curl -sL --max-time 40 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' 'https://apkcombo.com/huawei-mobile-services/com.huawei.hwid/' -o /tmp/ac.html -w 'code=%{http_code} size=%{size_download}\n'
-          grep -aoiE '6\.[0-9]+\.[0-9]+\.[0-9]+' /tmp/ac.html | sort -u | head
-          grep -aoiE 'https?://[^"'"'"' ]*\.(apk|xapk)[^"'"'"' ]*' /tmp/ac.html | head -n 10
-          grep -aoiE 'download[^"'"'"' ]{0,80}' /tmp/ac.html | head -n 10
-          echo "===== apkpure web page versions ====="
-          curl -sL --max-time 40 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' 'https://apkpure.com/huawei-mobile-services/com.huawei.hwid/versions' -o /tmp/apw.html -w 'code=%{http_code} size=%{size_download}\n'
-          grep -aoiE '6\.[0-9]+\.[0-9]+\.[0-9]+' /tmp/apw.html | sort -u | head
+          echo '--- top version by versionCode ---'
+          grep -aoE 'https://data\.winudf\.com/APK/[A-Za-z0-9]+' /tmp/apv.bin | sed 's#.*/APK/##' | sort -u > /tmp/seg.txt
+          : > /tmp/dec.txt
+          while read seg; do
+            pad=$(( (4 - ${#seg} % 4) % 4 )); p=$(printf '=%.0s' $(seq 1 $pad 2>/dev/null))
+            d=$(printf '%s' "${seg}${p}" | base64 -d 2>/dev/null)
+            [ -n "$d" ] && echo "$d" >> /tmp/dec.txt
+          done < /tmp/seg.txt
+          echo "decoded count: $(wc -l < /tmp/dec.txt)"
+          sort -t_ -k3 -n /tmp/dec.txt | tail -n 12
+          # 取最大版本号
+          TOP=$(sed -E 's/.*_([0-9]+)_[^_]*$/\1 &/' /tmp/dec.txt | sort -n | tail -1 | cut -d' ' -f2-)
+          echo "TOP_DEC=$TOP"
+          VC=$(echo "$TOP" | sed -E 's/.*_([0-9]+)_[^_]*$/\1/')
+          echo "TOP_VERSIONCODE=$VC"
+          # 由 versionCode 推导 versionName: 6 16 04 372
+          VNAME=$(python3 -c "s='$VC'; print(s[0]+'.'+s[1:3]+'.'+str(int(s[3:5]))+'.'+s[5:])")
+          echo "TOP_VERSIONNAME=$VNAME"
+          # 找该版本对应的完整下载 URL
+          SEG=$(grep -aF "_${VC}_" /tmp/dec.txt | head -1)
+          echo "SEG=$SEG"
+          URL=$(grep -aoE 'https://data\.winudf\.com/APK/[^"[:space:]]+' /tmp/apv.bin | grep -aF "$SEG" | head -1 | sed -E "s/\\\\$/Z/" )
+          echo "DLURL=$URL"
+          echo '--- HEAD top download ---'
+          curl -sIL --max-time 60 -A 'Mozilla/5.0' "$URL" | grep -iE 'HTTP/|content-length|content-type|location:' | head -n 8
+          echo "===== huawei appdl direct test ====="
+          curl -sIL --max-time 30 -A 'Mozilla/5.0 (Linux; Android 13)' 'https://appgallery.cloud.huawei.com/appdl/C100210735' | grep -iE 'HTTP/|location:|content-length|content-type' | head -n 8
